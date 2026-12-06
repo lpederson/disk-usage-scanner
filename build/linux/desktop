@@ -1,0 +1,13 @@
+[Desktop Entry]
+Version=1.0
+Name=Diskscope
+Comment=A diskscope application
+# The Exec line includes %u to pass the URL to the application
+Exec=/usr/local/bin/diskscope %u
+Terminal=false
+Type=Application
+Icon=diskscope
+Categories=Utility;
+StartupWMClass=diskscope
+
+ 
