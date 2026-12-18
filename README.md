@@ -75,6 +75,18 @@ wails3 build             # production app in bin/
 wails3 package           # .app / installer / AppImage
 ```
 
+### Releases
+
+Pushing a version tag builds the app for macOS (universal), Windows and Linux
+and attaches the builds, plus a `SHA256SUMS.txt`, to a GitHub Release:
+
+```sh
+git tag v1.0.0 && git push origin v1.0.0
+```
+
+The macOS build is ad-hoc signed only, so the first launch needs
+right-click → Open (or `xattr -dr com.apple.quarantine diskscope.app`).
+
 Tests:
 
 ```sh

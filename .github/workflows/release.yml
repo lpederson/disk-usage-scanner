@@ -1,0 +1,105 @@
+name: Release
+
+# Push a version tag to build Diskscope for every platform and attach the
+# builds to a GitHub Release for that tag:
+#
+#   git tag v1.2.0 && git push origin v1.2.0
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Go tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go test ./internal/...
+
+  build:
+    name: Build (${{ matrix.name }})
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macos-universal
+            os: macos-latest
+          - name: windows-amd64
+            os: windows-latest
+          - name: linux-amd64
+            os: ubuntu-latest
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install Linux GUI dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev
+      - run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+
+      - name: Build and package (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          wails3 task darwin:package:universal
+          mkdir -p dist
+          ditto -c -k --keepParent bin/diskscope.app "dist/diskscope-${GITHUB_REF_NAME}-${{ matrix.name }}.zip"
+
+      - name: Build and package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          wails3 build
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Compress-Archive -Path bin/diskscope.exe -DestinationPath "dist/diskscope-$env:GITHUB_REF_NAME-${{ matrix.name }}.zip"
+
+      - name: Build and package (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          wails3 build
+          mkdir -p dist
+          tar -czf "dist/diskscope-${GITHUB_REF_NAME}-${{ matrix.name }}.tar.gz" -C bin diskscope
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: diskscope-${{ matrix.name }}
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Write checksums
+        working-directory: dist
+        run: sha256sum * > SHA256SUMS.txt
+      - name: Create or update the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* --title "Diskscope $GITHUB_REF_NAME" --generate-notes --verify-tag
+          fi
